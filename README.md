@@ -1,4 +1,3 @@
-```markdown
 # TutorByte (`qwen-tutor-programacion`): Sistema de Tutoría Inteligente en Programación
 
 Plataforma web híbrida de asistencia automatizada para el aprendizaje de programación y algoritmos, potenciada por **Qwen 2.5-7B-Instruct** (cuantizado a 4 bits) y gobernada por una **Máquina de Estados Finitos (FSM)** determinista que garantiza retroalimentación socrática sin entrega directa de soluciones completas (*non-spoiler*).
