@@ -188,6 +188,8 @@ qwen-tutor-programacion/
 ├── .gitignore
 ├── README.md
 └── Documentacion
+   ├── Articulo_v1.pdf                 # Primera versión del articulo
+   ├── Articulo_v1-latex.tex           # Código latex de la primera versión del articulo
    └── TutorQwen.pdf                   # Documentación técnica del proyecto
 ```
 
