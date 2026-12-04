@@ -198,5 +198,3 @@ qwen-tutor-programacion/
 <div align="center">
   <strong>© 2026 | <a href="https://github.com/Venuz25">Areli Guevara</a></strong>
 </div>
-
-```
