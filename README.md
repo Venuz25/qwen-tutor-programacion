@@ -58,7 +58,7 @@ Debido a la estructura modular del proyecto, las dependencias de Node.js se gest
 ### 1. Clonar el Repositorio e Ingresar a `src`
 
 ```bash
-git clone [https://github.com/Venuz25/qwen-tutor-programacion.git](https://github.com/Venuz25/qwen-tutor-programacion.git)
+git clone https://github.com/Venuz25/qwen-tutor-programacion.git
 cd qwen-tutor-programacion/src
 ```
 
@@ -94,7 +94,7 @@ npm install --prefix backend
 Crea un archivo `.env` dentro de `src/backend/` (`src/backend/.env`) con la URL de tu endpoint de inferencia y el puerto del servidor local:
 
 ```env
-IA_URL=[https://tu-url-de-ngrok.ngrok-free.app/generate](https://tu-url-de-ngrok.ngrok-free.app/generate)
+IA_URL=https://tu-url-de-ngrok.ngrok-free.app/generate
 PORT=5000
 ```
 
