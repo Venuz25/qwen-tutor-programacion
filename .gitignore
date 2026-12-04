@@ -1,6 +1,6 @@
 # Entornos y variables
-.env
-/tutor-env
+src/.env
+/.envTutor
 .vscode/
 
 # Python y Jupyter
@@ -9,20 +9,20 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Node
-node_modules/
-*/node_modules/
-*.log
+src/node_modules/
+src/*/node_modules/
+src/*.log
 
 # Frontend (Vite Build)
-/frontend/dist/
+src/frontend/dist/
 
 # Temporales
-temp/
+src/temp/
 
 # Base de datos local
-/backend/tutor.db
-/backend/tutor.db-shm
-/backend/tutor.db-wal
+src/backend/tutor.db
+src/backend/tutor.db-shm
+src/backend/tutor.db-wal
 
 # Sistema Operativo
 .DS_Store
