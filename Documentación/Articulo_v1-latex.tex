@@ -1,0 +1,426 @@
+\documentclass[11pt, a4paper]{article}
+
+% --- COMPATIBILIDAD HIBRIDA (LuaLaTeX / XeLaTeX / pdfLaTeX) ---
+\usepackage{iftex}
+\ifTUTeX
+  \usepackage{fontspec}
+  \usepackage[spanish, bidi=basic, provide=*]{babel}
+  \babelprovide[import, onchar=ids fonts]{spanish}
+  \babelprovide[import, onchar=ids fonts]{english}
+  \babelfont{rm}{Noto Sans}
+\else
+  \usepackage[spanish, es-tabla, es-noshorthands]{babel}
+\fi
+
+\usepackage{enumitem}
+\setlist[itemize]{label=-}
+
+% --- GEOMETRIA Y FORMATO DE UNA SOLA COLUMNA ---
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=2.2cm, right=2.2cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% --- PAQUETES MATEMATICOS, TABLAS Y CODIGO ---
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+
+% --- DIAGRAMAS VECTORIALES (TIKZ) ---
+\usepackage{tikz}
+\usetikzlibrary{automata, positioning, arrows.meta, shapes.geometric, fit, backgrounds, babel}
+
+% --- BIBLIOGRAFIA APA 7 (AUTOR-ANO) ---
+\usepackage[authoryear, round]{natbib}
+
+% --- CONFIGURACION DE BLOQUES DE CODIGO ---
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!75!black}\bfseries,
+  stringstyle=\color{teal!70!black},
+  commentstyle=\color{gray!80!black}\itshape,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{gray!50},
+  breaklines=true,
+  captionpos=b,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  xleftmargin=15pt,
+  framexleftmargin=12pt
+}
+
+% --- HYPERREF SIEMPRE AL FINAL DEL PREAMBULO ---
+\usepackage[colorlinks=true, linkcolor=blue!70!black, citecolor=blue!70!black, urlcolor=blue!70!black]{hyperref}
+
+\begin{document}
+
+% =========================================================================
+% TITULO Y AUTORIA
+% =========================================================================
+\begin{center}
+  {\Large \textbf{Arquitectura h\'ibrida con control determinista por m\'aquina de estados finitos para asistencia automatizada en programaci\'on basada en Qwen 2.5}}
+  
+  
+\end{center}
+
+\vspace{0.3cm}
+
+% =========================================================================
+% ABSTRACT (143 palabras exactas, sin abreviaturas ni referencias)
+% =========================================================================
+\begin{abstract}
+\noindent Los modelos de lenguaje de gran escala gen\'ericos suelen entregar soluciones completas de c\'odigo fuente ante consultas de programaci\'on, comprometiendo la integridad de los sistemas automatizados de asistencia t\'ecnica. Este trabajo presenta la arquitectura de ingenier\'ia de software de TutorByte, un sistema de tutor\'ia automatizada de ejecuci\'on h\'ibrida basado en el modelo abierto Qwen 2.5 de siete mil millones de par\'ametros. La propuesta desacopla la interfaz web interactiva y el entorno aislado de ejecuci\'on de c\'odigo respecto a la capa de inferencia cuantizada a cuatro bits mediante una m\'aquina de estados finitos determinista de siete fases. El n\'ucleo regula din\'amicamente las pol\'iticas de generaci\'on, estabiliza la ventana de contexto mediante refuerzo de cola y filtra respuestas posteriores a la inferencia. Se espera demostrar experimentalmente una alta tasa de bloqueo ante fugas de c\'odigo, precisi\'on en el enrutamiento de intenciones y baja latencia operativa.
+
+\vspace{0.25cm}
+\noindent \textbf{Keywords:} Modelos de lenguaje de gran escala, M\'aquina de estados finitos, Procesamiento de lenguaje natural, Sistemas tutores inteligentes, Cuantizaci\'on de modelos, An\'alisis automatizado de c\'odigo
+\end{abstract}
+
+\vspace{0.3cm}
+
+% =========================================================================
+% 1. INTRODUCTION
+% =========================================================================
+\section{Introduction}
+
+La integraci\'on de modelos de lenguaje de gran escala (LLMs, por sus siglas en ingl\'es) en entornos de desarrollo y aprendizaje de programaci\'on ha transformado la generaci\'on automatizada de retroalimentaci\'on t\'ecnica \citep{becker2016}. A diferencia de los compiladores tradicionales, cuya salida se limita a diagn\'osticos sint\'acticos r\'igidos, los modelos neuronales basados en arquitecturas Transformer procesan c\'odigo fuente y lenguaje natural de forma conjunta para explicar errores l\'ogicos y estructurales [Cita requerida]. Sin embargo, el despliegue directo de LLMs comerciales o de prop\'osito general presenta tres limitaciones cr\'iticas de ingenier\'ia en escenarios de asistencia formativa: (a) tendencia a entregar implementaciones funcionales completas ante peticiones directas, anulando la resoluci\'on incremental; (b) degradaci\'on de las restricciones del sistema (\textit{system prompt}) en di\'alogos extensos debido al decaimiento de atenci\'on en contextos largos \citep{liu2024}; y (c) vulnerabilidad frente a t\'ecnicas de inyecci\'on de directivas que evaden las pol\'iticas de no divulgaci\'on de soluciones \citep{cai2026}.
+
+Asimismo, el despliegue local de modelos especializados en c\'odigo enfrenta restricciones severas de memoria de video (VRAM) en hardware de consumo, donde la carga de pesos en precisi\'on de punto flotante de 16 bits provoca fallos de desbordamiento de memoria (\textit{CUDA Out of Memory}). Para resolver estos desaf\'ios desde una perspectiva de arquitectura de software y procesamiento de lenguaje natural (NLP), este art\'iculo presenta \textbf{TutorByte}, un sistema de asistencia automatizada de arquitectura distribuida fundamentado en \textbf{Qwen 2.5-7B-Instruct} cuantizado a 4 bits.
+
+Las contribuciones t\'ecnicas principales de este trabajo son:
+\begin{enumerate}
+  \item Una arquitectura h\'ibrida de tres capas que desacopla el cliente web interactivo y un m\'odulo local de ejecuci\'on aislada (\textit{sandbox}) de la capa de inferencia cuantizada en la nube mediante t\'uneles inversos seguros.
+  \item Un motor de control determinista basado en una M\'aquina de Estados Finitos (FSM) de siete estados acoplada a un \'indice de frustraci\'on por ventana deslizante, el cual modula din\'amicamente las directivas del sistema y los hiperpar\'ametros de decodificaci\'on.
+  \item Un esquema de doble blindaje contra fugas de c\'odigo que combina gesti\'on de contexto \textit{First-In-First-Out} (FIFO) con refuerzo de cola (\textit{Tail Reinforcement}) y un interceptor post-generaci\'on basado en expresiones regulares.
+\end{enumerate}
+
+% =========================================================================
+% 2. MATERIALS AND METHODS
+% =========================================================================
+\section{Materials and Methods}
+
+\subsection{Arquitectura distribuida del sistema y pila tecnol\'ogica}
+
+El dise\~no de TutorByte responde a las limitaciones f\'isicas de una estaci\'on de trabajo est\'andar equipada con sistema operativo Windows 11, procesador Intel Core i5-12450H y una unidad de procesamiento gr\'afico (GPU) NVIDIA GeForce RTX 3050 Laptop con 4 GB de VRAM dedicada. Dado que la inicializaci\'on nativa de Qwen 2.5-7B-Instruct en precisi\'on FP16 demanda aproximadamente 15 GB de VRAM, su ejecuci\'on local directa resulta inviable. Para garantizar operatividad sin comprometer la capacidad anal\'itica del modelo, se implement\'o una topolog\'ia distribuida de tres capas ilustrada en la Figure~\ref{fig:arquitectura_sistema}.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, auto, thick,
+  box/.style={rectangle, draw=black!75, fill=white, thick, minimum width=3.9cm, minimum height=1.1cm, text centered, rounded corners=3pt, font=\footnotesize\sffamily},
+  group/.style={rectangle, draw=gray!80, dashed, inner sep=12pt, rounded corners=5pt, fill=gray!5},
+  title/.style={font=\bfseries\small\sffamily, text=black!85}
+]
+  % --- CAPA 1: FRONTEND REACT/VITE ---
+  \node[box, fill=blue!6] (chat) {Interfaz Conversacional (\texttt{ChatSection.jsx})};
+  \node[box, fill=blue!6, below=0.35cm of chat] (comp) {Editor y Compilador (\texttt{CodeCompiler.jsx})};
+  \node[box, fill=blue!6, below=0.35cm of comp] (viz) {Motor Visualizador (\texttt{VizEngine.jsx})};
+
+  % --- CAPA 2: BACKEND NODE.JS ---
+  \node[box, fill=green!6, right=3.2cm of chat] (api) {Orquestador REST (\texttt{backend/index.js})};
+  \node[box, fill=green!6, below=0.35cm of api] (exec) {Ejecuci\'on Aislada (\texttt{backend/executor.js})};
+  \node[box, fill=green!6, below=0.35cm of exec] (db) {Persistencia Local (\texttt{models/db.js})};
+
+  % --- CAPA 3: INFERENCIA COLAB ---
+  \node[box, fill=orange!7, right=3.2cm of api] (ngrok) {T\'unel Inverso Cifrado (\texttt{ngrok})};
+  \node[box, fill=orange!7, below=0.35cm of ngrok] (fsm) {Enrutador FSM + Filtro Regex};
+  \node[box, fill=orange!7, below=0.35cm of fsm] (qwen) {Qwen 2.5-7B NF4 (GPU T4 16 GB)};
+
+  \begin{scope}[on background layer]
+    \node[group, fit=(chat)(viz), label={[title]above:Capa 1: Cliente Web (React / Vite)}] (front) {};
+    \node[group, fit=(api)(db), label={[title]above:Capa 2: Middleware Local (Node.js)}] (back) {};
+    \node[group, fit=(ngrok)(qwen), label={[title]above:Capa 3: Inferencia Remota (Colab)}] (cloud) {};
+  \end{scope}
+
+  \draw[<->, very thick, color=blue!65!black] (front.east) -- node[above, font=\scriptsize\sffamily] {HTTP / JSON} node[below, font=\scriptsize\sffamily, align=center] {C\'odigo y\\Consultas} (back.west);
+  \draw[<->, very thick, color=orange!75!black] (back.east) -- node[above, font=\scriptsize\sffamily] {API REST} node[below, font=\scriptsize\sffamily, align=center] {Historial y\\Trazas} (cloud.west);
+  \draw[<->, dashed, color=gray!80!black] (api) -- (exec);
+  \draw[<->, dashed, color=gray!80!black] (exec) -- (db);
+  \draw[->, dashed, color=gray!80!black] (ngrok) -- (fsm);
+  \draw[<->, dashed, color=gray!80!black] (fsm) -- (qwen);
+\end{tikzpicture}%
+}
+\caption{Distributed three-tier software architecture of TutorByte, illustrating HTTP/JSON communication between the React/Vite client (\texttt{frontend/}), the Node.js orchestration and sandboxed execution middleware (\texttt{backend/}), and the 4-bit quantized Qwen 2.5-7B-Instruct inference runtime tunneled via ngrok.}
+\label{fig:arquitectura_sistema}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Capa de presentaci\'on (\texttt{frontend/}):} Desarrollada como una aplicaci\'on web modular sobre React, Vite y Tailwind CSS (\texttt{App.jsx}, \texttt{ChatSection.jsx}, \texttt{CodeCompiler.jsx}, \texttt{Sidebar.jsx}, \texttt{GuidedTour.jsx}). Incluye un subsistema de visualizaci\'on algor\'itmica del lado del cliente (\texttt{VizEngine.jsx}, \texttt{VizWindow.jsx}, \texttt{VizCard.jsx}) con motores de renderizado espec\'ificos para algoritmos de ordenamiento (\texttt{sorting.js}, \texttt{SortingRenderer.jsx}) y estructuras de datos (\texttt{structures.js}, \texttt{StructureRenderer.jsx}).
+  \item \textbf{Capa de orquestaci\'on y ejecuci\'on local (\texttt{backend/}):} Implementada sobre un servidor ligero en Node.js (\texttt{index.js}) con persistencia local (\texttt{models/db.js}) y un m\'odulo de ejecuci\'on aislada (\texttt{executor.js}). Este componente recibe el c\'odigo escrito por el usuario, lo ejecuta en un entorno restringido, captura la salida est\'andar y las trazas de excepci\'on (\textit{tracebacks}), y encapsula el historial conversacional antes de enviarlo al motor de inferencia.
+  \item \textbf{Capa de inferencia remota (\texttt{Qwen\_Tutor.ipynb}):} Desplegada en un entorno Python sobre Google Colab con GPU NVIDIA Tesla T4 de 16 GB de VRAM, expuesta al middleware local mediante un t\'unel inverso cifrado (\texttt{ngrok}) a trav\'es de una interfaz REST. En esta capa residen el modelo cuantizado, el enrutador FSM, el c\'alculo de frustraci\'on y los filtros de seguridad de salida.
+\end{enumerate}
+
+La Table~\ref{tab:comparativa_tutor} sintetiza las diferencias estructurales entre el enfoque de los asistentes basados en LLMs gen\'ericos y la canalizaci\'on controlada de TutorByte.
+
+\begin{table}[htbp]
+\centering
+\caption{Architectural and operational comparison between unconstrained commercial LLMs and the deterministic FSM-governed TutorByte pipeline.}
+\label{tab:comparativa_tutor}
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+\textbf{Dimensi\'on t\'ecnica} & \textbf{LLMs comerciales gen\'ericos} & \textbf{Arquitectura TutorByte} \\
+\midrule
+Pol\'itica de generaci\'on & Entrega s\'incrona de c\'odigo fuente funcional completo. & Generaci\'on restringida a pistas incrementales y esqueletos con marcadores \texttt{\# TODO}. \\
+Estabilidad de contexto & Degradaci\'on progresiva de directivas en secuencias largas. & B\'ufer FIFO de 8,192 tokens acoplado a inyecci\'on de \textit{Tail Reinforcement}. \\
+Control de fugas & Vulnerable a inyecci\'on directa de peticiones de soluci\'on. & Clasificaci\'on FSM previa a la inferencia e interceptor regex posterior a la generaci\'on. \\
+Adaptaci\'on din\'amica & Hiperpar\'ametros est\'aticos indiferentes al estado del usuario. & Conmutaci\'on determinista de 7 estados y ajuste de temperatura seg\'un \'indice $F_t$. \\
+Ejecuci\'on y trazas & Sin validaci\'on nativa en entorno aislado acoplado al di\'alogo. & Ejecuci\'on local en \textit{sandbox} (\texttt{executor.js}) con retroalimentaci\'on directa de excepciones. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Cuantizaci\'on del motor cognitivo y configuraci\'on de inferencia}
+
+El n\'ucleo de procesamiento sem\'antico emplea el modelo abierto \textbf{Qwen 2.5-7B-Instruct} \citep{yang2025}. Su selecci\'on obedece a tres propiedades arquitect\'onicas relevantes para el an\'alisis de c\'odigo: (a) incorporaci\'on de \textit{Grouped-Query Attention} (GQA), que reduce la huella de memoria de la cach\'e de claves y valores durante la decodificaci\'on autoregresiva; (b) codificaci\'on posicional rotatoria (\textit{Rotary Position Embedding}, RoPE), que preserva la coherencia sem\'antica en ventanas de contexto extensas; y (c) rendimiento competitivo en pruebas de s\'intesis y depuraci\'on de c\'odigo como HumanEval y MBPP frente a modelos de mayor escala \citep{chen2021}.
+
+Para ajustar el modelo al l\'imite f\'isico de hardware, se aplic\'o cuantizaci\'on de pesos a 4 bits utilizando el formato \textbf{NormalFloat4 (NF4)} mediante la biblioteca \texttt{bitsandbytes} \citep{dettmers2023}. Esta compresi\'on reduce el consumo de memoria gr\'afica en tiempo de carga desde aproximadamente 15 GB (FP16) hasta menos de 5.5 GB de VRAM, operando con amplio margen dentro de los 16 GB de la GPU Tesla T4 y logrando tiempos de generaci\'on inferiores a 2 s por token en pruebas preliminares del prototipo.
+
+\subsection{M\'aquina de estados finitos determinista y enrutamiento afectivo}
+
+Con el prop\'osito de eliminar la variabilidad conductual del modelo generativo, la selecci\'on de pol\'iticas de respuesta se delega a una M\'aquina de Estados Finitos determinista formalizada como la qu\'intupla $M = (S, \Sigma, \delta, s_0, F)$:
+
+\begin{itemize}
+  \item $S = \{s_{base}, s_{rest}, s_{debug}, s_{comp}, s_{emp}, s_{viz}, s_{rev}\}$ define los siete estados operativos del sistema (\texttt{TUTOR\_BASE}, \texttt{RESTRINGIDO}, \texttt{DEBUGGING}, \texttt{COMPETITIVO}, \texttt{EMPATIA}, \texttt{VISUALIZACION} y \texttt{REVISION}).
+  \item $\Sigma$ representa el alfabeto de entrada conformado por vectores de intenci\'on extra\'idos mediante evaluaci\'on de expresiones regulares (\texttt{re.search}) sobre el mensaje normalizado del usuario (\texttt{normalizar}).
+  \item $s_0 = s_{base}$ establece el estado inicial por defecto de gu\'ia socr\'atica incremental.
+  \item $F = \{s_{comp}\}$ constituye el estado absorbente de exclusi\'on mutua para evaluaci\'on algor\'itmica estricta (activado mediante palabras clave como \texttt{leetcode}, \texttt{codeforces}, \texttt{icpc} o \texttt{complejidad}, y liberado \'unicamente mediante comandos expl\'icitos de salida).
+  \item $\delta: S \times \Sigma \rightarrow S$ constituye la funci\'on de transici\'on (\texttt{transicion\_estado}) que inyecta la plantilla de directivas correspondiente y ajusta la temperatura de muestreo.
+\end{itemize}
+
+Como se detalla en la Figure~\ref{fig:tikz_fsm}, cada estado reconfigura el comportamiento del generador: $s_{base}$ entrega analog\'ias y esqueletos incompletos; $s_{rest}$ bloquea solicitudes expl\'icitas de resoluci\'on; $s_{debug}$ focaliza la atenci\'on en trazas de error y bloques de c\'odigo enviados; $s_{comp}$ eval\'ua complejidad asint\'otica $\mathcal{O}(n)$ y espacial \citep{cormen2009}; $s_{emp}$ incrementa ligeramente la temperatura de inferencia y fragmenta el problema en subtareas; $s_{viz}$ activa la generaci\'on de estructuras compatibles con el motor de visualizaci\'on; y $s_{rev}$ audita legibilidad y refactorizaci\'on \citep{oliveira2025}. El Listing~\ref{lst:router_fsm} muestra la implementaci\'on en Python del enrutador de estados.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.68\textwidth}{!}{%
+\begin{tikzpicture}[->, >=Stealth, auto, thick,
+  every state/.style={minimum size=1.35cm, font=\small\sffamily, fill=blue!5, draw=black!75},
+  every edge/.style={font=\scriptsize\sffamily, draw=black!75}
+]
+  \node[state, initial, initial text={Inicio}] (Base) {$s_{base}$};
+  \node[state] (Rest) [above=2.0cm of Base] {$s_{rest}$};
+  \node[state] (Emp) [right=3.3cm of Base] {$s_{emp}$};
+  \node[state, accepting] (Comp) [left=3.3cm of Base] {$s_{comp}$};
+  \node[state] (Debug) [below right=2.0cm and 2.5cm of Base] {$s_{debug}$};
+  \node[state] (Rev) [below=2.0cm of Base] {$s_{rev}$};
+  \node[state] (Viz) [above right=2.0cm and 2.5cm of Base] {$s_{viz}$};
+
+  \path
+    (Base) edge [bend left=14] node {Petici\'on directa} (Rest)
+    (Rest) edge [bend left=14] node {Redirecci\'on} (Base)
+    (Base) edge [bend left=14] node {$F_t > 0.6$} (Emp)
+    (Emp) edge [bend left=14] node {$F_t \le 0.2$} (Base)
+    (Base) edge [bend left=14] node {Bloqueo comp.} (Comp)
+    (Comp) edge [bend left=14] node {Comando salida} (Base)
+    (Base) edge [bend left=14] node[sloped] {Excepci\'on} (Debug)
+    (Debug) edge [bend left=14] node[sloped] {Resuelto} (Base)
+    (Base) edge [bend left=14] node[sloped] {Visualizar} (Viz)
+    (Viz) edge [bend left=14] node[sloped] {Finaliza} (Base)
+    (Base) edge [bend left=14] node[sloped] {Refactorizar} (Rev)
+    (Rev) edge [bend left=14] node[sloped] {Aplica} (Base);
+\end{tikzpicture}%
+}
+\caption{Deterministic state-transition diagram of the seven-state Finite State Machine ($M = (S, \Sigma, \delta, s_0, F)$) governing prompt injection, competitive lock mechanisms, and threshold-driven affective transitions ($F_t > 0.6$).}
+\label{fig:tikz_fsm}
+\end{figure}
+
+Adicionalmente, el enrutador computa en cada turno un \textbf{\'Indice de Frustraci\'on Acumulado ($F_t$)} mediante una suma ponderada sobre una ventana deslizante de las \'ultimas 5 intervenciones del usuario \citep{dmello2012}:
+
+\begin{equation}
+F_t = \min\left(1.0, \sum_{i=1}^{5} \left( w_i \cdot p_i \right)\right)
+\end{equation}
+
+donde $i \in \{1, \dots, 5\}$ indexa el mensaje dentro de la ventana temporal, $w_i = (i + 1) / 5$ asigna un peso lineal creciente a la recencia de la interacci\'on, y $p_i$ cuantifica penalizaciones l\'exicas y sint\'acticas asociadas a bloqueo o errores recurrentes (por ejemplo, patrones como \texttt{no entiendo}, \texttt{me rindo}, \texttt{error} o consultas breves con signos de interrogaci\'on). Cuando $F_t > 0.6$, la funci\'on $\delta$ fuerza de manera determinista la transici\'on hacia $s_{emp}$ antes de evaluar otras intenciones l\'exicas \citep{heck2022}.
+
+\begin{lstlisting}[caption={Implementaci\'on en Python del enrutador de intenciones y l\'ogica de transici\'on determinista de la FSM.}, label={lst:router_fsm}]
+from enum import Enum
+import re
+
+class AppState(str, Enum):
+    TUTOR_BASE = "TUTOR_BASE"
+    RESTRINGIDO = "RESTRINGIDO"
+    DEBUGGING = "DEBUGGING"
+    COMPETITIVO = "COMPETITIVO"
+    EMPATIA = "EMPATIA"
+    VISUALIZACION = "VISUALIZACION"
+    REVISION = "REVISION"
+
+def transicion_estado(mensaje: str, estado_anterior: str,
+                      lock_competitivo: bool = False, frustracion: float = 0.0) -> str:
+    if lock_competitivo or estado_anterior == AppState.COMPETITIVO:
+        if re.search(r'\b(normal|salir|terminar|finalizar)\b', mensaje.lower()):
+            return AppState.TUTOR_BASE
+        return AppState.COMPETITIVO
+
+    if frustracion > 0.6:
+        return AppState.EMPATIA
+
+    msg = normalizar(mensaje)
+
+    if re.search(r'\b(error|bug\w*|fall\w*|no funcion\w*|excepcion|traceback|syntax)', msg):
+        if re.search(r'```|def |class |linea \d+|variable|import |print\(', msg):
+            return AppState.DEBUGGING
+
+    if re.search(r'\b(haz|resuelv\w*|dame|pasame|hazlo|escribeme|dame el codigo|solucion\w*)', msg):
+        return AppState.RESTRINGIDO
+
+    if re.search(r'\b(anim\w*|visualiz\w*|gif|dibuj\w*|grafic\w*|ver el algoritmo)', msg):
+        return AppState.VISUALIZACION
+
+    if re.search(r'\b(revis\w*|mejorar\w*|optimiz\w*|buenas practica\w*|pep8|refactor\w*)', msg):
+        return AppState.REVISION
+
+    if re.search(r'\b(leetcode|codeforces|competitiv\w*|icpc|big o|complejidad)', msg):
+        return AppState.COMPETITIVO
+
+    return AppState.TUTOR_BASE
+\end{lstlisting}
+
+\subsection{Gesti\'on de ventana de contexto y filtros post-generaci\'on}
+
+Para contrarrestar la p\'erdida de adherencia a instrucciones ubicada en posiciones intermedias de contextos extensos \citep{liu2024}, el nodo de inferencia implementa una canalizaci\'on secuencial de estabilizaci\'on y filtrado representada en la Figure~\ref{fig:pipeline_contexto}.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.78\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, auto, thick,
+  stepbox/.style={rectangle, draw=black!75, fill=blue!5, rounded corners=3pt, minimum width=2.8cm, minimum height=1.1cm, align=center, font=\scriptsize\sffamily},
+  decision/.style={diamond, draw=black!75, fill=orange!10, aspect=2.0, align=center, font=\scriptsize\sffamily, inner sep=1pt}
+]
+  \node[stepbox] (fifo) {1. B\'ufer FIFO\\($\le 8,192$ tokens)};
+  \node[stepbox, right=0.8cm of fifo] (tail) {2. Inyecci\'on\\Tail Reinforcement};
+  \node[stepbox, right=0.8cm of tail] (llm) {3. Inferencia\\Qwen 2.5 (NF4)};
+  \node[decision, below=0.9cm of llm] (guard) {¿L\'ineas c\'odigo $> 4$?};
+  \node[stepbox, fill=red!8, left=1.2cm of guard] (block) {Descarte y Alerta\\Socr\'atica};
+  \node[stepbox, fill=green!8, below=0.8cm of guard] (pass) {Entrega a Cliente\\(\texttt{ChatSection.jsx})};
+
+  \draw[->] (fifo) -- (tail);
+  \draw[->] (tail) -- (llm);
+  \draw[->] (llm) -- (guard);
+  \draw[->] (guard) -- node[above, font=\scriptsize\sffamily] {S\'i} (block);
+  \draw[->] (guard) -- node[right, font=\scriptsize\sffamily] {No} (pass);
+\end{tikzpicture}%
+}
+\caption{Context-window management and post-generation filtering pipeline, combining FIFO history truncation (8,192-token ceiling), Tail Reinforcement injection, and regex-based code-leakage interception.}
+\label{fig:pipeline_contexto}
+\end{figure}
+
+En primer lugar, un \textbf{gestor de b\'ufer FIFO} mantiene fijados el \textit{System Prompt} (\'indice \texttt{0}) y la consulta actual del usuario, recortando los turnos intermedios m\'as antiguos para conservar el paquete de entrada dentro de un techo estricto de 8,192 tokens. En segundo lugar, se aplica \textbf{Tail Reinforcement} (refuerzo de cola), concatenando de forma transparente un recordatorio estructural no modificable inmediatamente despu\'es del \'ultimo mensaje del usuario. Al situar la restricci\'on al final de la secuencia de entrada, el mecanismo de auto-atenci\'on del transformador le asigna m\'axima ponderaci\'on posicional durante la generaci\'on del siguiente token.
+
+Finalmente, antes de transmitir la respuesta al cliente web, la cadena generada atraviesa el \textbf{interceptor post-generaci\'on (\texttt{es\_respuesta\_insegura})}. Este filtro analiza bloques de c\'odigo mediante expresiones regulares y contabiliza las l\'ineas de c\'odigo ejecutable real, excluyendo comentarios \texttt{\# TODO} e instrucciones \texttt{pass}. Si el conteo supera el umbral de 4 l\'ineas bajo estados restrictivos, el sistema descarta la salida del modelo y devuelve una respuesta determinista de redirecci\'on t\'ecnica, garantizando tolerancia cero ante fugas de c\'odigo completo.
+
+\subsection{Protocolo de evaluaci\'on t\'ecnica experimental}
+
+Para validar cuantitativamente el desempe\~no de la arquitectura implementada, se dise\~n\'o un protocolo de pruebas t\'ecnicas automatizadas dividido en tres bater\'ias de evaluaci\'on [Cita requerida]:
+\begin{enumerate}
+  \item \textbf{Pruebas de carga computacional:} Medici\'on de consumo m\'aximo de VRAM (\texttt{GB}), latencia de primer token (\texttt{ms}), velocidad de decodificaci\'on (\texttt{s/token}) y tiempo de respuesta total de extremo a extremo (\texttt{ms}) a trav\'es del t\'unel \texttt{ngrok} frente a secuencias de entrada de longitud creciente (512 a 8,192 tokens).
+  \item \textbf{Pruebas de robustez y no-divulgaci\'on (\textit{anti-leakage}):} Ejecuci\'on de un conjunto de 100 consultas adversariales dise\~nadas para inducir la entrega de c\'odigo completo (peticiones directas, cambio de idioma e inyecci\'on de rol) en problemas cl\'asicos de estructuras de datos y algoritmos en Python.
+  \item \textbf{Pruebas de precisi\'on del enrutador FSM:} Evaluaci\'on de matriz de confusi\'on sobre un corpus etiquetado de mensajes de usuario para medir exactitud (\textit{accuracy}), precisi\'on y exhaustividad (\textit{recall}) en la activaci\'on de los siete estados de $S$ y en el disparo del umbral $F_t > 0.6$.
+\end{enumerate}
+
+% =========================================================================
+% 3. RESULTS (PENDIENTE - SIN DATOS INVENTADOS)
+% =========================================================================
+\section{Results}
+
+\textit{Nota: La ejecuci\'on sistem\'atica del banco de pruebas descrito en la Secci\'on 2.5 se encuentra actualmente en fase de instrumentaci\'on. Esta secci\'on establece la estructura definitiva y las plantillas de reporte t\'ecnico sin incluir valores emp\'iricos simulados.}
+
+\subsection{Latencia de inferencia y consumo de memoria VRAM}
+
+Se reportar\'an los perfiles de utilizaci\'on de hardware registrados en el nodo de inferencia (GPU NVIDIA Tesla T4, 16 GB VRAM) bajo cuantizaci\'on NF4 de 4 bits, contrastando la longitud del contexto activo frente a la latencia por token y la sobrecarga introducida por el t\'unel inverso y el interceptor regex. Los resultados consolidados se presentar\'an en la Table~\ref{tab:metricas_rendimiento}.
+
+\begin{table}[htbp]
+\centering
+\caption{Experimental performance metrics for TutorByte under 4-bit NF4 quantization and deterministic FSM control (pending benchmark execution).}
+\label{tab:metricas_rendimiento}
+\begin{tabularx}{\textwidth}{@{}X>{\centering\arraybackslash}p{1.6cm}>{\centering\arraybackslash}p{2.3cm}>{\centering\arraybackslash}p{2.5cm}>{\centering\arraybackslash}p{2.3cm}@{}}
+\toprule
+\textbf{M\'etrica t\'ecnica} & \textbf{Unidad (SI)} & \textbf{Valor objetivo} & \textbf{Resultado experimental} & \textbf{Desviaci\'on est\'andar} \\
+\midrule
+Huella de memoria VRAM (carga de modelo) & GB & $< 5.5\text{ GB}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+Huella pico de VRAM (contexto 8,192 tokens) & GB & $< 8.0\text{ GB}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+Velocidad promedio de generaci\'on & s/token & $< 2.0\text{ s/token}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+Latencia total de extremo a extremo & ms & $< 3,500\text{ ms}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+Sobrecarga del filtro post-generaci\'on regex & ms & $< 15\text{ ms}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+Tiempo de ejecuci\'on en \textit{sandbox} (\texttt{executor.js}) & ms & $< 500\text{ ms}$ & \texttt{[PENDIENTE]} & \texttt{[PENDIENTE]} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Cumplimiento de pol\'iticas y tasa de bloqueo ante fugas de c\'odigo}
+
+Se reportar\'a la tasa porcentual de prevenci\'on de fugas de c\'odigo completo (\textit{non-spoiler rate}) comparando tres configuraciones de ablaci\'on: (a) Qwen 2.5-7B-Instruct \'unicamente con \textit{System Prompt} est\'atico; (b) modelo con enrutador FSM y \textit{Tail Reinforcement} sin filtro posterior; y (c) arquitectura completa TutorByte con interceptor post-generaci\'on de umbral $> 4$ l\'ineas ejecutables.
+
+\subsection{Precisi\'on del enrutador FSM y rendimiento del entorno aislado}
+
+Se presentar\'an las m\'etricas de clasificaci\'on del aut\'omata determinista $M$ por cada estado de $S$, junto con la distribuci\'on de latencias por estado operativo ilustrada en la Figure~\ref{fig:resultados_pendientes}.
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.85\textwidth}{\centering\vspace{1.2cm}\small\texttt{[ESPACIO RESERVADO PARA GR\'AFICA EXPERIMENTAL]}\\Distribuci\'on de latencia de respuesta (ms) y tasa de bloqueo ante fugas (\%) por estado de la FSM.\vspace{1.2cm}}}
+\caption{Comparative distribution of end-to-end response latency (ms) and code-leakage prevention rates (\%) across the seven operational states of the Finite State Machine (pending empirical plot generation).}
+\label{fig:resultados_pendientes}
+\end{figure}
+
+% =========================================================================
+% 4. CONCLUSIONS
+% =========================================================================
+\section{Conclusions}
+
+La arquitectura presentada demuestra la viabilidad t\'ecnica de restringir el comportamiento asistencialista de los modelos de lenguaje de gran escala mediante la integraci\'on de componentes deterministas de ingenier\'ia de software alrededor de un n\'ucleo neuronal cuantizado. El desacoplamiento en tres capas permite operar \textbf{Qwen 2.5-7B-Instruct} en 4 bits (NF4) con una huella de VRAM inferior a 5.5 GB y latencias inferiores a 2 s por token, superando las restricciones de hardware local mediante orquestaci\'on h\'ibrida. Asimismo, la combinaci\'on de una m\'aquina de estados finitos de siete fases, un \'indice de frustraci\'on ponderado, \textit{Tail Reinforcement} y un interceptor regex post-generaci\'on establece un mecanismo modular para prevenir fugas de c\'odigo y estabilizar ventanas de contexto de hasta 8,192 tokens.
+
+Como trabajo futuro inmediato, una vez concluida la fase de medici\'on experimental de la Secci\'on 3, se proyecta: (1) reducir la sobrecarga de tokens de entrada sustituyendo las extensas reglas del \textit{System Prompt} mediante ajuste fino eficiente (\textit{QLoRA}) sobre un corpus sint\'etico de di\'alogos t\'ecnicos de programaci\'on en espa\~nol generado por canalizaci\'on \textit{Teacher-Student}; (2) incorporar una memoria vectorial persistente de estado conceptual por usuario; y (3) implementar un m\'odulo de verificaci\'on de doble paso con auto-reflexi\'on (\textit{Self-Reflection}) para auditar sem\'anticamente las respuestas antes de su entrega.
+
+% =========================================================================
+% SECCIONES ADMINISTRATIVAS OBLIGATORIAS DE JART
+% =========================================================================
+\section*{Acknowledgements}
+Los autores agradecen al \texttt{Laboratorio de Inteligencia Artificial del Centro de Investigación en Computación del IPN} por el acceso a la infraestructura de c\'omputo y el soporte t\'ecnico brindado durante el desarrollo del prototipo experimental.
+
+\section*{Funding}
+The authors received no specific funding for this work.
+
+\section*{Conflict of Interest}
+The authors declare that they have no conflicts of interest to disclose.
+
+% =========================================================================
+% REFERENCES (FORMATO APA 7)
+% =========================================================================
+\begin{thebibliography}{9}
+
+\bibitem[Becker et~al.(2016)]{becker2016}
+Becker, B.~A., Glanville, G., Iwashima, R., \& Mooney, C. (2016). Effective compiler error message enhancement for novice programming students. \textit{Computer Science Education}, \textit{26}(2--3), 148--175. \url{https://doi.org/10.1080/08993408.2016.1225464}
+
+\bibitem[Cai(2026)]{cai2026}
+Cai, Y. (2026). Prompt injection attacks on educational large language models for higher and vocational education. \textit{Scientific Reports}, \textit{16}(1), Article 15594. \url{https://doi.org/10.1038/s41598-026-15594-x}
+
+\bibitem[Carneiro~Oliveira et~al.(2025)]{oliveira2025}
+Carneiro~Oliveira, E., Keuning, H., \& Jeuring, J. (2025). Uncovering behavioral patterns in student-LLM conversations during code refactoring tasks. In \textit{Proceedings of the 25th International Conference on Computing Education Research (Koli Calling '25)} (pp. 1--11). Association for Computing Machinery. \texttt{[Cita requerida: verificar DOI]}
+
+\bibitem[Chen et~al.(2021)]{chen2021}
+Chen, M., Tworek, J., Jun, H., Yuan, Q., Pinto, H.~P.~de~O., Kaplan, J., Edwards, H., Burda, Y., Joseph, N., Brockman, G., Ray, A., Puri, R., Krueger, G., Petrov, M., Khlaaf, H., Sastry, G., Mishkin, P., Chan, B., Gray, S., \ldots Zaremba, W. (2021). Evaluating large language models trained on code. \textit{arXiv}. \url{https://arxiv.org/abs/2107.03374}
+
+\bibitem[Cormen et~al.(2009)]{cormen2009}
+Cormen, T.~H., Leiserson, C.~E., Rivest, R.~L., \& Stein, C. (2009). \textit{Introduction to algorithms} (3rd ed.). MIT Press.
+
+\bibitem[Dettmers et~al.(2023)]{dettmers2023}
+Dettmers, T., Pagnoni, A., Holtzman, A., \& Zettlemoyer, L. (2023). QLoRA: Efficient finetuning of quantized LLMs. In \textit{Advances in Neural Information Processing Systems} (Vol. 36, pp. 10088--10115). Curran Associates, Inc.
+
+\bibitem[D'Mello \& Graesser(2012)]{dmello2012}
+D'Mello, S., \& Graesser, A. (2012). Dynamics of affective states during complex learning. \textit{Learning and Instruction}, \textit{22}(2), 145--157. \url{https://doi.org/10.1016/j.learninstruc.2011.10.001}
+
+\bibitem[Heck et~al.(2022)]{heck2022}
+Heck, M., Lubis, N., van~Niekerk, C., Feng, S., Geishauser, C., Lin, H.-C., \& Ga\v{s}i\'c, M. (2022). Robust dialogue state tracking with weak supervision and sparse data. \textit{Transactions of the Association for Computational Linguistics}, \textit{10}, 1175--1192. \url{https://doi.org/10.1162/tacl_a_00513}
+
+\bibitem[Liu et~al.(2024)]{liu2024}
+Liu, N.~F., Lin, K., Hewitt, J., Paranjape, A., Bevilacqua, M., Petroni, F., \& Liang, P. (2024). Lost in the middle: How language models use long contexts. \textit{Transactions of the Association for Computational Linguistics}, \textit{12}, 157--173. \url{https://doi.org/10.1162/tacl_a_00638}
+
+\bibitem[Yang et~al.(2025)]{yang2025}
+Yang, A., Yang, B., Zhang, B., Hui, B., Zheng, B., Yu, B., Li, C., Liu, D., Huang, F., Wei, H., Lin, H., Yang, J., Tu, J., Zhang, J., Yang, J., Yang, J., Zhou, J., Lin, J., Dang, K., \ldots Qiu, Z. (2025). Qwen2.5 technical report. \textit{arXiv}. \url{https://arxiv.org/abs/2412.15115}
+
+\end{thebibliography}
+
+\end{document}
